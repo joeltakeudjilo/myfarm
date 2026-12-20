@@ -6,6 +6,13 @@ export const fcfa = (n) =>
 // Les anciennes bandes en "en_cours" sont traitées comme des bandes en site 2
 export const statutDe = (b) => (b.statut === "en_cours" ? "site2" : b.statut);
 
+export const NOMS_SITES = {
+    site1: "Ferme Nyomo",
+    site2: "Ferme Hadassah",
+};
+
+export const nomSite = (cle) => NOMS_SITES[cle] || (cle === "cloturee" ? "Clôturée" : cle) || "";
+
 const minuit = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 // Jours calendaires entre deux horodatages (jour 0 = jour d'installation)

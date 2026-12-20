@@ -4,6 +4,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { num, fcfa, statutDe, dateFr } from "./utils";
+import { useCoutSoins } from "./soinsCalc";
 
 const AVEC_PRIX = ["vente", "reserve", "mort_vendu"];
 const TYPES = [
@@ -31,6 +32,7 @@ export default function Cloture({ user, profil, bande }) {
         return () => { u1(); u2(); u3(); };
     }, [bande.id]);
 
+    const soinsC = useCoutSoins(bande.id);
     const st = statutDe(bande);
     const sor = sorties.filter((s) => !s.annule);
     const dep = deps.filter((d) => !d.annule);
@@ -40,7 +42,7 @@ export default function Cloture({ user, profil, bande }) {
     const sortis = sor.filter((s) => s.type !== "mort_vendu")
         .reduce((s, x) => s + num(x.quantite), 0);
     const restants = base - sortis;
-    const cout = dep.reduce((s, d) => s + num(d.total), 0);
+    const cout = dep.reduce((s, d) => s + num(d.total), 0) + soinsC.cout;
     const nbImputees = dep.filter((d) => d.nature === "imputee").length;
     const ca = sor.filter((s) => AVEC_PRIX.includes(s.type))
         .reduce((s, x) => s + num(x.montantTotal), 0);
@@ -57,8 +59,9 @@ export default function Cloture({ user, profil, bande }) {
                 "Rouvrir cette bande ? Le prix de revient final sera effacé et les " +
                 "poulets classés à la clôture seront remis en stock.")) return;
             const batch = writeBatch(db);
+            const statutOrigine = bande.site || (bande.dateTransfert ? "site2" : "site1");
             batch.update(doc(db, "bandes", bande.id), {
-                statut: "site2", dateCloture: null, prixRevientFinal: null,
+                statut: statutOrigine, dateCloture: null, prixRevientFinal: null,
             });
             sor.filter((s) => s.source === "cloture").forEach((s) =>
                 batch.update(doc(db, "bandes", bande.id, "sorties", s.id), { annule: true }));
@@ -76,9 +79,6 @@ export default function Cloture({ user, profil, bande }) {
             </div>
         );
     }
-
-    if (st === "site1")
-        return <p>La clôture n'est possible qu'après le transfert vers le site 2.</p>;
 
     function cloturer(e) {
         e.preventDefault();

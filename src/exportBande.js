@@ -1,6 +1,7 @@
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "./firebase";
 import { num, statutDe, joursEntre } from "./utils";
+import { statsDe, reference, detailPesee } from "./pesees";
 
 const TYPES = {
     vente: "Vente", reserve: "Réservé", maison: "Maison", don: "Don",
@@ -39,15 +40,16 @@ export async function exporterBande({ bande, user, profil }) {
 
     // ---- Lecture des données (fonctionne aussi hors-ligne, depuis le cache)
     const b = ["bandes", bande.id];
-    const [dS, mS, sS, rS, cS] = await Promise.all([
+    const [dS, mS, sS, rS, cS, pS] = await Promise.all([
         getDocs(collection(db, ...b, "depenses")),
         getDocs(collection(db, ...b, "mortalites")),
         getDocs(collection(db, ...b, "sorties")),
         getDocs(query(collection(db, "remboursements"), where("bandeId", "==", bande.id))),
         getDocs(collection(db, "clients")),
+        getDocs(collection(db, ...b, "pesees")),
     ]);
     const tous = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const dep = tous(dS), mor = tous(mS), sor = tous(sS), rem = tous(rS);
+    const dep = tous(dS), mor = tous(mS), sor = tous(sS), rem = tous(rS), pes = tous(pS);
     const nomClient = {};
     tous(cS).forEach((c) => { nomClient[c.id] = c.nom; });
 
@@ -66,6 +68,17 @@ export async function exporterBande({ bande, user, profil }) {
     const morA = mor.filter((x) => !x.annule).sort(parDate);
     const sorA = sor.filter((x) => !x.annule).sort(parDate);
     const remA = rem.filter((x) => !x.annule).sort(parDate);
+    const ageArrivee = num(bande.ageArrivee);
+    const pesA = pes
+        .filter((x) => !x.annule)
+        .map((x) => {
+            const s = statsDe(x);
+            const j = joursEntre(bande.dateArrivee, x.date);
+            const a = j == null ? null : j + ageArrivee;
+            return { ...x, s, j, a, r: s && a != null ? reference(a, s.moy) : null };
+        })
+        .filter((x) => x.s)
+        .sort(parDate);
     const nd = depA.length, nm = morA.length, ns = sorA.length, nr = remA.length;
 
     const st = statutDe(bande);
@@ -125,13 +138,13 @@ export async function exporterBande({ bande, user, profil }) {
     add("payes", "Poussins payés", num(bande.poussinsPayes));
     add("vivants", "Poussins vivants entrés", Vn);
     add("morts", "Morts", () => `SUM(${M("D")})`, null, Mn);
-    add("mortsS1", "dont site 1", () => `SUMIFS(${M("D")},${M("C")},1)`, null, mortsS1N);
-    add("mortsS2", "dont site 2", () => `SUMIFS(${M("D")},${M("C")},2)`, null, Mn - mortsS1N);
+    add("mortsS1", "dont Ferme Nyomo", () => `SUMIFS(${M("D")},${M("C")},"Nyomo")`, null, mortsS1N);
+    add("mortsS2", "dont Ferme Hadassah", () => `SUMIFS(${M("D")},${M("C")},"Hadassah")`, null, Mn - mortsS1N);
     add("mortsVendus", "dont morts vendus",
         () => `SUMIFS(${S("D")},${S("C")},"Mort vendu")`, null, mortsVendusN);
-    add("parti", "Effectif parti du site 1",
+    add("parti", "Effectif parti (Ferme Nyomo)",
         bande.effectifTransfere != null ? num(bande.effectifTransfere) : "—");
-    add("recu", "Effectif reçu au site 2",
+    add("recu", "Effectif reçu (Ferme Hadassah)",
         bande.effectifRecuSite2 != null ? num(bande.effectifRecuSite2) : "—");
     add("ecart", "Écart de transfert",
         aTr ? () => `${R("parti")}-${R("recu")}` : "—", null,
@@ -199,6 +212,7 @@ export async function exporterBande({ bande, user, profil }) {
     const wsR = wb.addWorksheet("Résumé");
     const wsD = wb.addWorksheet("Dépenses");
     const wsM = wb.addWorksheet("Mortalité");
+    const wsP = wb.addWorksheet("Pesées");
     const wsS = wb.addWorksheet("Sorties");
     const wsB = wb.addWorksheet("Remboursements");
     const wsJ = wb.addWorksheet("Journal");
@@ -240,13 +254,74 @@ export async function exporterBande({ bande, user, profil }) {
         cumul += num(m.nombre);
         wsM.addRow({
             date: jourLocal(toDate(m.date)), jour: joursEntre(bande.dateArrivee, m.date),
-            site: tr && ms(m.date) > tr ? 2 : 1, nb: num(m.nombre), obs: m.observation || "",
+            site: tr && ms(m.date) > tr ? "Hadassah" : (bande.site === "site2" || bande.statut === "site2" ? "Hadassah" : "Nyomo"), nb: num(m.nombre), obs: m.observation || "",
         });
         wsM.getCell(`E${i}`).value = { formula: `SUM($D$2:D${i})`, result: cumul };
         wsM.getCell(`F${i}`).value = { formula: `${RA("vivants")}-E${i}`, result: Vn - cumul };
     });
     wsM.getColumn("date").numFmt = DATE;
     wsM.autoFilter = "A1:G1";
+
+    // Pesées
+    entete(wsP, [
+        ["Date", "date", 12], ["Jour d'élevage", "jour", 13], ["Âge réf. (j)", "age", 11],
+        ["Méthode", "mode", 13], ["Sujets", "n", 9], ["Poids moyen (g)", "moy", 14],
+        ["Marge ±95% (g)", "marge", 13], ["Norme Hubbard (g)", "norme", 15],
+        ["Écart (g)", "ecart", 11], ["Écart (%)", "ecartPct", 11],
+        ["Âge équiv. (j)", "equiv", 12], ["GMQ (g/j)", "gmq", 11],
+        ["Dispersion CV", "cv", 13], ["Uniformité ±10%", "unif", 15],
+        ["Détail brut", "detail", 34], ["Note", "note", 24],
+        ["Saisi par", "par", 18], ["Saisi le", "saisi", 17],
+    ]);
+    pesA.forEach((p, k) => {
+        const i = k + 2;
+        const prec = k > 0 ? pesA[k - 1] : null;
+        const gmqVal = prec && p.j != null && prec.j != null && p.j > prec.j
+            ? (p.s.moy - prec.s.moy) / (p.j - prec.j) : "";
+        wsP.addRow({
+            date: jourLocal(toDate(p.date)),
+            jour: p.j ?? "",
+            age: p.a ?? "",
+            mode: p.mode === "individuel" ? "Individuelle" : "Par tours",
+            n: p.s.n,
+            moy: p.s.moy,
+            marge: p.s.marge ?? "",
+            norme: p.r ? p.r.norme : "",
+            equiv: p.r && p.r.equiv != null ? p.r.equiv : "",
+            cv: p.s.cv ?? "",
+            unif: p.s.unif ?? "",
+            detail: detailPesee(p),
+            note: p.note || "",
+            par: auteur(p),
+            saisi: toDate(p.creeLe),
+        });
+        wsP.getCell(`I${i}`).value = {
+            formula: `IF(ISNUMBER(H${i}),F${i}-H${i},"")`,
+            result: p.r ? p.r.ecart : "",
+        };
+        wsP.getCell(`J${i}`).value = {
+            formula: `IF(OR(NOT(ISNUMBER(H${i})),H${i}=0),"",I${i}/H${i})`,
+            result: p.r ? p.r.ecartPct : "",
+        };
+        if (k > 0) {
+            wsP.getCell(`L${i}`).value = {
+                formula: `IF(AND(ISNUMBER(B${i}),ISNUMBER(B${i - 1}),B${i}>B${i - 1}),(F${i}-F${i - 1})/(B${i}-B${i - 1}),"")`,
+                result: gmqVal,
+            };
+        }
+    });
+    if (pesA.length === 0) {
+        wsP.getCell("A3").value = "Aucune pesée enregistrée pour cette bande.";
+        wsP.getCell("A3").font = { italic: true };
+    }
+    wsP.getColumn("date").numFmt = DATE;
+    ["moy", "marge", "equiv", "gmq"].forEach((k) => { wsP.getColumn(k).numFmt = "0.0"; });
+    wsP.getColumn("norme").numFmt = "0";
+    wsP.getColumn("ecart").numFmt = "+0.0;-0.0;0.0";
+    wsP.getColumn("ecartPct").numFmt = "+0.0%;-0.0%;0.0%";
+    ["cv", "unif"].forEach((k) => { wsP.getColumn(k).numFmt = PCT; });
+    wsP.getColumn("saisi").numFmt = "dd/mm/yyyy hh:mm";
+    wsP.autoFilter = "A1:R1";
 
     // Sorties
     entete(wsS, [["Date", "date", 12], ["Client", "client", 20], ["Type", "type", 13],
@@ -313,6 +388,15 @@ export async function exporterBande({ bande, user, profil }) {
         ...mor.filter((x) => x.annule).map((x) => ({ nat: "Mortalité", lib: x.observation || "", val: num(x.nombre), x })),
         ...sor.filter((x) => x.annule).map((x) => ({ nat: "Sortie", lib: `${TYPES[x.type] || x.type} ${x.clientNom || ""}`.trim(), val: num(x.quantite), x })),
         ...rem.filter((x) => x.annule).map((x) => ({ nat: "Remboursement", lib: nomClient[x.clientId] || "?", val: num(x.montant), x })),
+        ...pes.filter((x) => x.annule).map((x) => {
+            const s = statsDe(x);
+            return {
+                nat: "Pesée",
+                lib: `${x.mode === "individuel" ? "Individuelle" : "Par tours"}${x.note ? " – " + x.note : ""}`.trim(),
+                val: s ? Math.round(s.moy * 10) / 10 : 0,
+                x,
+            };
+        }),
     ].sort((a, c) => ms(a.x.creeLe) - ms(c.x.creeLe));
     annulees.forEach(({ nat, lib, val, x }) => {
         wsJ.addRow({

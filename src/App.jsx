@@ -4,7 +4,7 @@ import {
 } from "firebase/auth";
 import { doc, getDoc, collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import { statutDe, jourDepuis } from "./utils";
+import { statutDe, jourDepuis, nomSite } from "./utils";
 import Accueil from "./Accueil";
 import NouvelleBande from "./NouvelleBande";
 import Mortalite from "./Mortalite";
@@ -15,6 +15,11 @@ import Bilan from "./Bilan";
 import Transfert from "./Transfert";
 import Cloture from "./Cloture";
 import Aliment from "./Aliment";
+import Soins from "./Soins";
+import Produits from "./Produits";
+import Pesees from "./pesees";
+import { useCoutSoins } from "./soinsCalc";
+
 
 class Garde extends Component {
   state = { erreur: null };
@@ -38,7 +43,8 @@ const ONGLETS = [
   ["bilan", "📊", "Bilan"],
   ["plus", "⋯", "Plus"],
 ];
-const SOUS_PLUS = ["dettes", "transfert", "cloture"];
+const SOUS_PLUS = ["dettes", "transfert", "cloture", "soins", "produits", "pesees"];
+
 
 function useEnLigne() {
   const [en, setEn] = useState(navigator.onLine);
@@ -141,7 +147,7 @@ export default function App() {
   if (vue === "dettes") titre = "Dettes clients";
   if (barre)
     titre = `${bande.libelle || "Bande " + bande.numero} · ` +
-      `${st === "site1" ? "Site 1" : st === "site2" ? "Site 2" : "Clôturée"} · ` +
+      `${nomSite(st)} · ` +
       `J${jourDepuis(bande.dateArrivee) ?? "?"}`;
 
   return (
@@ -165,7 +171,7 @@ export default function App() {
           <NouvelleBande user={user} profil={profil} bandes={bandes}
             onFini={ouvrir} onRetour={accueil} />
         )}
-        {vue === "dettes" && <Remboursement user={user} profil={profil} />}
+        {vue === "dettes" && <Remboursement user={user} profil={profil} bandes={bandes} />}
         {vue === "bande" && !bande && <p>Bande introuvable.</p>}
         {barre && (
           <>
@@ -182,18 +188,30 @@ export default function App() {
             {ecran === "plus" && (
               <div>
                 <h2>Plus</h2>
+                <button type="button" className="gros" onClick={() => setEcran("soins")}>
+                  Produits de soin et stock
+                </button>
+                <button type="button" className="gros" onClick={() => setEcran("pesees")}>
+                  Pesées et performance
+                </button>
                 <button type="button" className="gros" onClick={() => setEcran("dettes")}>
                   Dettes clients
                 </button>
-                <button type="button" className="gros" onClick={() => setEcran("transfert")}>
-                  Transfert vers le site 2
-                </button>
+
+                {(st === "site1" || bande.dateTransfert) && (
+                  <button type="button" className="gros" onClick={() => setEcran("transfert")}>
+                    Transfert vers Ferme Hadassah
+                  </button>
+                )}
                 <button type="button" className="gros" onClick={() => setEcran("cloture")}>
                   Clôture de la bande
                 </button>
               </div>
             )}
-            {ecran === "dettes" && <Remboursement user={user} profil={profil} bande={bande} />}
+            {ecran === "dettes" && <Remboursement user={user} profil={profil} bande={bande} bandes={bandes} />}
+            {ecran === "soins" && <Soins user={user} profil={profil} bande={bande} />}
+            {ecran === "pesees" && <Pesees user={user} profil={profil} bande={bande} />}
+            {ecran === "produits" && <Produits user={user} profil={profil} bande={bande} />}
             {ecran === "transfert" && <Transfert profil={profil} bande={bande} />}
             {ecran === "cloture" && <Cloture user={user} profil={profil} bande={bande} />}
           </>

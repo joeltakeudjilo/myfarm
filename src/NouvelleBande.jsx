@@ -15,12 +15,12 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
     const derniere = [...bandes].sort((a, b) => num(b.numero) - num(a.numero))[0];
     const [modele, setModele] = useState([]);
     const [numero, setNumero] = useState(String(num(derniere?.numero) + 1));
+    const [site, setSite] = useState("site1");
     const [souche, setSouche] = useState(derniere?.souche || "");
     const [origine, setOrigine] = useState(derniere?.origine || "");
     const [arrivee, setArrivee] = useState(maintenantLocal());
     const [payes, setPayes] = useState("");
     const [vivants, setVivants] = useState("");
-    const [prevu, setPrevu] = useState("15");
     const [note, setNote] = useState("");
     const [msg, setMsg] = useState("");
 
@@ -29,28 +29,14 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
             setModele(s.docs.map((d) => ({ id: d.id, ...d.data() }))));
     }, []);
 
-    const bloquante = bandes.find((b) => statutDe(b) === "site1");
-
     if (profil?.role !== "admin")
         return <p>Seul un administrateur peut créer une bande.</p>;
-
-    if (bloquante)
-        return (
-            <div>
-                <p style={{ color: "crimson" }}>
-                    La {bloquante.libelle || `bande ${bloquante.numero}`} est encore en
-                    site 1. Transférez-la vers le site 2 avant d'en créer une nouvelle.
-                </p>
-                <button type="button" onClick={onRetour}>Retour</button>
-            </div>
-        );
 
     function creer(e) {
         e.preventDefault();
         const n = Number(numero);
         const p = Number(payes);
         const v = Number(vivants);
-        const j = Number(prevu);
         if (!Number.isInteger(n) || n < 1) return setMsg("Numéro invalide.");
         if (bandes.some((b) => num(b.numero) === n))
             return setMsg(`Le numéro ${n} existe déjà.`);
@@ -59,8 +45,6 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
         if (!arrivee) return setMsg("Indiquez la date d'arrivée.");
         if (!Number.isInteger(p) || p < 1) return setMsg("Poussins payés : entier ≥ 1.");
         if (!Number.isInteger(v) || v < 1) return setMsg("Poussins vivants entrés : entier ≥ 1.");
-        if (!Number.isInteger(j) || j < 1 || j > 60)
-            return setMsg("Jour de transfert prévu : entre 1 et 60.");
         if (modele.length === 0 &&
             !window.confirm("Le modèle de charges fixes est vide. Créer la bande quand même ?"))
             return;
@@ -71,13 +55,14 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
         batch.set(bref, {
             numero: n,
             libelle: `Bande ${n}`,
+            site,
+            statut: site,
             souche: souche.trim(),
             origine: origine.trim(),
             dateArrivee,
             poussinsPayes: p,
             poussinsVivantsEntres: v,
-            statut: "site1",
-            jourTransfertPrevu: j,
+            jourTransfertPrevu: null,
             dateTransfert: null,
             effectifTransfere: null,
             effectifRecuSite2: null,
@@ -119,6 +104,12 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
     return (
         <form onSubmit={creer}>
             <h2>Nouvelle bande</h2>
+            <label style={champ}>Site d'élevage<br />
+                <select value={site} onChange={(e) => setSite(e.target.value)}>
+                    <option value="site1">Ferme Nyomo</option>
+                    <option value="site2">Ferme Hadassah</option>
+                </select>
+            </label>
             <label style={champ}>Numéro<br />
                 <input type="number" value={numero} onChange={(e) => setNumero(e.target.value)} />
             </label>
@@ -139,10 +130,6 @@ export default function NouvelleBande({ user, profil, bandes, onFini, onRetour }
             <label style={champ}>Poussins vivants entrés<br />
                 <input type="number" inputMode="numeric" value={vivants}
                     onChange={(e) => setVivants(e.target.value)} />
-            </label>
-            <label style={champ}>Jour de transfert prévu (modifiable plus tard)<br />
-                <input type="number" inputMode="numeric" value={prevu}
-                    onChange={(e) => setPrevu(e.target.value)} />
             </label>
             <label style={champ}>Note (facultatif)<br />
                 <input value={note} onChange={(e) => setNote(e.target.value)} />

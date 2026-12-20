@@ -4,6 +4,7 @@ import {
     Timestamp, serverTimestamp,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { useCoutSoins } from "./soinsCalc";
 
 const fcfa = (n) => Math.round(Number(n) || 0).toLocaleString("fr-FR") + " F";
 const dec = (n) =>
@@ -30,6 +31,7 @@ export default function Vente({ user, profil, bande }) {
     const [rembs, setRembs] = useState([]);
     const [morts, setMorts] = useState([]);
     const [deps, setDeps] = useState([]);
+    const soinsV = useCoutSoins(bande.id);
 
     const [date, setDate] = useState(aujourdhui);
     const [type, setType] = useState("vente");
@@ -110,7 +112,7 @@ export default function Vente({ user, profil, bande }) {
     // Prix de revient provisoire de la bande (coût total ÷ survivants)
     const coutTotal = deps
         .filter((d) => !d.annule)
-        .reduce((s, d) => s + (Number(d.total) || 0), 0);
+        .reduce((s, d) => s + (Number(d.total) || 0), 0) + soinsV.cout;
     const base = (Number(bande.poussinsVivantsEntres) || 0) - totalMorts;
     const pr = base > 0 ? coutTotal / base : 0;
 

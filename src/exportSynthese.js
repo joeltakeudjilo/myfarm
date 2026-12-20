@@ -1,6 +1,7 @@
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "./firebase";
 import { num, statutDe, joursEntre, jourDepuis } from "./utils";
+import { statsDe, reference, detailPesee } from "./pesees";
 
 const AVEC_PRIX = ["vente", "reserve", "mort_vendu"];
 const TYPES = {
@@ -11,7 +12,7 @@ const TYPES = {
 const MODES = { especes: "Espèces", mobile_money: "Mobile money", autre: "Autre" };
 const NATURES = { reelle: "Réelle", imputee: "Imputée" };
 const FAMILLES = { fixe: "Fixe", variable: "Variable", autre: "Autre" };
-const STATUTS = { site1: "Site 1", site2: "Site 2", cloturee: "Clôturée" };
+const STATUTS = { site1: "Ferme Nyomo", site2: "Ferme Hadassah", cloturee: "Clôturée" };
 
 const FCFA = '#,##0 "F";[Red]-#,##0 "F"';
 const DATE = "dd/mm/yyyy";
@@ -75,12 +76,13 @@ export async function exporterSynthese({ bandes, selection, profil }) {
     const donnees = {};
     await Promise.all(bandes.map(async (b) => {
         const p = ["bandes", b.id];
-        const [d, m, s] = await Promise.all([
+        const [d, m, s, pe] = await Promise.all([
             getDocs(collection(db, ...p, "depenses")),
             getDocs(collection(db, ...p, "mortalites")),
             getDocs(collection(db, ...p, "sorties")),
+            getDocs(collection(db, ...p, "pesees")),
         ]);
-        donnees[b.id] = { dep: tous(d), mor: tous(m), sor: tous(s) };
+        donnees[b.id] = { dep: tous(d), mor: tous(m), sor: tous(s), pes: tous(pe) };
     }));
     const [rS, cS] = await Promise.all([
         getDocs(collection(db, "remboursements")),
@@ -293,11 +295,24 @@ export async function exporterSynthese({ bandes, selection, profil }) {
     const wsXR = wb.addWorksheet("Données remboursements");
     entete(wsXR, [["Date", "d", 12], ["Client", "c", 22], ["Montant", "m", 13],
     ["Mode", "mo", 14], ["Bande", "b", 12], ["Note", "no", 26], ["Annulée", "an", 9]]);
+    const wsP = wb.addWorksheet("Pesées");
+    entete(wsP, [
+        ["Bande", "b", 12], ["Date", "d", 12], ["Jour d'élevage", "j", 13],
+        ["Âge réf. (j)", "a", 11], ["Méthode", "mo", 13], ["Sujets", "n", 9],
+        ["Poids moyen (g)", "moy", 14], ["Marge ±95% (g)", "marge", 13],
+        ["Norme Hubbard (g)", "norme", 15], ["Écart (g)", "ecart", 11],
+        ["Écart (%)", "ecartPct", 11], ["Âge équiv. (j)", "equiv", 12],
+        ["GMQ (g/j)", "gmq", 11], ["Dispersion CV", "cv", 13],
+        ["Uniformité ±10%", "unif", 15], ["Détail brut", "det", 34],
+        ["Note", "no", 24], ["Annulée", "an", 9],
+    ]);
 
     const selIds = new Set(sel.map((b) => b.id));
+    let nbPesees = 0;
     sel.forEach((b) => {
-        const { dep, mor, sor } = donnees[b.id];
+        const { dep, mor, sor, pes } = donnees[b.id];
         const tr = ms(b.dateTransfert);
+        const ageArrivee = num(b.ageArrivee);
         dep.sort((a, c) => ms(a.date) - ms(c.date)).forEach((x) => wsXD.addRow({
             b: libelle(b), d: jourLocal(toDate(x.date)), r: x.designation || "",
             f: FAMILLES[x.famille] || x.famille || "", n: NATURES[x.nature] || x.nature || "",
@@ -318,7 +333,49 @@ export async function exporterSynthese({ bandes, selection, profil }) {
             tot: num(x.montantTotal), v: num(x.montantVerse), r: num(x.resteAPayer),
             no: x.note || "", an: oui(x),
         }));
+        let precP = null;
+        pes.sort((a, c) => ms(a.date) - ms(c.date)).forEach((x) => {
+            const s = statsDe(x);
+            const j = joursEntre(b.dateArrivee, x.date);
+            const a = j == null ? null : j + ageArrivee;
+            const r = s && a != null ? reference(a, s.moy) : null;
+            const gmqVal = !x.annule && s && precP && j != null && precP.j != null && j > precP.j
+                ? (s.moy - precP.s.moy) / (j - precP.j) : "";
+            const i = wsP.rowCount + 1;
+            wsP.addRow({
+                b: libelle(b),
+                d: jourLocal(toDate(x.date)),
+                j: j ?? "",
+                a: a ?? "",
+                mo: x.mode === "individuel" ? "Individuelle" : "Par tours",
+                n: s ? s.n : "",
+                moy: s ? s.moy : "",
+                marge: s && s.marge != null ? s.marge : "",
+                norme: r ? r.norme : "",
+                equiv: r && r.equiv != null ? r.equiv : "",
+                gmq: gmqVal,
+                cv: s && s.cv != null ? s.cv : "",
+                unif: s && s.unif != null ? s.unif : "",
+                det: detailPesee(x),
+                no: x.note || "",
+                an: oui(x),
+            });
+            wsP.getCell(`J${i}`).value = {
+                formula: `IF(ISNUMBER(I${i}),G${i}-I${i},"")`,
+                result: r ? r.ecart : "",
+            };
+            wsP.getCell(`K${i}`).value = {
+                formula: `IF(OR(NOT(ISNUMBER(I${i})),I${i}=0),"",J${i}/I${i})`,
+                result: r ? r.ecartPct : "",
+            };
+            if (!x.annule && s) precP = { s, j };
+            nbPesees += 1;
+        });
     });
+    if (nbPesees === 0) {
+        wsP.getCell("A3").value = "Aucune pesée enregistrée pour les bandes sélectionnées.";
+        wsP.getCell("A3").font = { italic: true };
+    }
     rems
         .filter((x) => !x.bandeId || selIds.has(x.bandeId))
         .sort((a, c) => ms(a.date) - ms(c.date))
@@ -327,10 +384,15 @@ export async function exporterSynthese({ bandes, selection, profil }) {
             mo: MODES[x.mode] || x.mode || "", b: nomBande[x.bandeId] || "",
             no: x.note || "", an: oui(x),
         }));
-    [wsXD, wsXM, wsXS, wsXR].forEach((ws) => {
+    [wsXD, wsXM, wsXS, wsXR, wsP].forEach((ws) => {
         ws.getColumn("d").numFmt = DATE;
         ws.autoFilter = { from: "A1", to: { row: 1, column: ws.columns.length } };
     });
+    ["moy", "marge", "equiv", "gmq"].forEach((k) => { wsP.getColumn(k).numFmt = "0.0"; });
+    wsP.getColumn("norme").numFmt = "0";
+    wsP.getColumn("ecart").numFmt = "+0.0;-0.0;0.0";
+    wsP.getColumn("ecartPct").numFmt = "+0.0%;-0.0%;0.0%";
+    ["cv", "unif"].forEach((k) => { wsP.getColumn(k).numFmt = PCT; });
     ["p", "t"].forEach((k) => { wsXD.getColumn(k).numFmt = FCFA; });
     ["p", "tot", "v", "r"].forEach((k) => { wsXS.getColumn(k).numFmt = FCFA; });
     wsXR.getColumn("m").numFmt = FCFA;

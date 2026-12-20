@@ -4,6 +4,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { exporterBande } from "./exportBande";
+import { useCoutSoins } from "./soinsCalc";
 
 const num = (x) => Number(x) || 0;
 const fcfa = (n) => Math.round(num(n)).toLocaleString("fr-FR") + " F";
@@ -69,7 +70,9 @@ export default function Bilan({ user, profil, bande }) {
     const nonVendus = base - vendus;
 
     // Coûts
-    const cout = dep.reduce((s, d) => s + num(d.total), 0);
+    const soinsB = useCoutSoins(bande.id);
+    const coutDep = dep.reduce((s, d) => s + num(d.total), 0);
+    const cout = coutDep + soinsB.cout;
     const coutImpute = dep.filter((d) => d.nature === "imputee")
         .reduce((s, d) => s + num(d.total), 0);
     const coutReel = cout - coutImpute;
@@ -98,7 +101,7 @@ export default function Bilan({ user, profil, bande }) {
             const k = d.designation || "Autres";
             acc[k] = (acc[k] || 0) + num(d.total);
             return acc;
-        }, {})
+        }, soinsB.cout > 0 ? { "Produits de soin (consommés)": soinsB.cout } : {})
     ).sort((a, b) => b[1] - a[1]);
 
     const peutEcrire = profil && profil.role === "admin";
@@ -172,14 +175,20 @@ export default function Bilan({ user, profil, bande }) {
             <Ligne l="Poussins vivants entrés" v={V} />
             <Ligne l="Morts" v={`${M} (${pct(V ? M / V : NaN)})`} />
             <Ligne l="Morts vendus" v={mortsVendus} />
-            {tr && <Ligne l="Morts site 1 / site 2" v={`${mortsS1} / ${mortsS2}`} />}
+            {tr && <Ligne l="Morts Nyomo / Hadassah" v={`${mortsS1} / ${mortsS2}`} />}
             {tr && <Ligne l="Écart de transfert (parti − reçu)" v={ecartTr} />}
             <Ligne l="Poulets sortis (tous types)" v={sortis} />
             <Ligne l="Poulets restants" v={restants} />
             <Ligne l="Vendus" v={`${vendus} (${pct(base ? vendus / base : NaN)} des survivants)`} />
 
             <h3>Coûts</h3>
-            <Ligne l="Dépenses réelles" v={fcfa(coutReel)} />
+            <Ligne l="Dépenses réelles (hors soins)" v={fcfa(coutReel - soinsB.cout)} />
+            <Ligne l="Produits de soin consommés" v={fcfa(soinsB.cout)} />
+            {soinsB.estimes > 0 && (
+                <p style={{ fontSize: 12, color: "crimson", margin: "4px 0" }}>
+                    {soinsB.estimes} soin(s) valorisé(s) par estimation : un achat manque dans le stock.
+                </p>
+            )}
             <Ligne l="Charges fixes imputées" v={fcfa(coutImpute)} />
             <Ligne l="Coût total" v={fcfa(cout)} />
             <Ligne l={figé ? "Prix de revient final" : "Prix de revient provisoire"}
@@ -200,10 +209,6 @@ export default function Bilan({ user, profil, bande }) {
             <Ligne l="Marge totale (CA − coût total)" v={fcfa(margeTotale)} />
             <Ligne l={`Manque à gagner (${nonVendus} non vendus × prix de revient)`}
                 v={fcfa(manque)} />
-            {/* <p style={{ fontSize: 12, opacity: 0.7, margin: "4px 0" }}>
-                Le manque à gagner est déjà compris dans la marge totale : c'est la
-                part de la perte due aux poulets pas encore vendus.
-            </p> */}
 
             <Ligne l="Perte nette sur mortalité (morts × prix de revient − recettes)"
                 v={fcfa(perteNette)} />

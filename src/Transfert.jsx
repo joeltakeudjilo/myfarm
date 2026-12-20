@@ -75,7 +75,7 @@ export default function Transfert({ profil, bande }) {
             return setMsg("Le transfert ne peut pas précéder l'installation.");
         const jour = joursEntre(bande.dateArrivee, ts);
         if (!window.confirm(
-            `Transférer ${bande.libelle || "la bande"} vers le site 2 au jour ${jour} ` +
+            `Transférer ${bande.libelle || "la bande"} vers Ferme Hadassah au jour ${jour} ` +
             `(${p} partis, ${r} reçus) ?`)) return;
 
         updateDoc(doc(db, "bandes", bande.id), {
@@ -94,7 +94,7 @@ export default function Transfert({ profil, bande }) {
     const jour = jourDepuis(bande.dateArrivee);
     return (
         <div>
-            <h3>Transfert vers le site 2</h3>
+            <h3>Transfert vers Ferme Hadassah</h3>
             <p>Jour actuel : <b>{jour}</b></p>
 
             {peutEcrire && (
@@ -110,7 +110,7 @@ export default function Transfert({ profil, bande }) {
                             <input type="date" value={date} max={aujourdhui}
                                 onChange={(e) => setDate(e.target.value)} />
                         </label><br /><br />
-                        <label>Effectif parti du site 1<br />
+                        <label>Effectif parti de Ferme Nyomo<br />
                             <input type="number" inputMode="numeric" value={parti}
                                 onChange={(e) => setParti(e.target.value)} />
                         </label>{" "}
@@ -118,11 +118,11 @@ export default function Transfert({ profil, bande }) {
                             Utiliser l'estimation ({estimation})
                         </button>
                         <br /><br />
-                        <label>Effectif reçu au site 2<br />
+                        <label>Effectif reçu à Ferme Hadassah<br />
                             <input type="number" inputMode="numeric" value={recu}
                                 onChange={(e) => setRecu(e.target.value)} />
                         </label><br /><br />
-                        <button type="submit">Transférer vers le site 2</button>
+                        <button type="submit">Transférer vers Ferme Hadassah</button>
                     </form>
                 </>
             )}

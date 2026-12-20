@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
-import { num, fcfa, statutDe, jourDepuis, joursEntre, dateFr } from "./utils";
+import { num, fcfa, statutDe, jourDepuis, joursEntre, dateFr, nomSite } from "./utils";
 import { exporterSynthese } from "./exportSynthese";
-
+import { useCoutSoins } from "./soinsCalc";
 
 const AVEC_PRIX = ["vente", "reserve", "mort_vendu"];
 
@@ -11,6 +11,7 @@ function CarteBande({ bande, onOuvrir }) {
     const [deps, setDeps] = useState([]);
     const [morts, setMorts] = useState([]);
     const [sorties, setSorties] = useState([]);
+    const soinsC = useCoutSoins(bande.id);
 
     useEffect(() => {
         const b = ["bandes", bande.id];
@@ -30,13 +31,13 @@ function CarteBande({ bande, onOuvrir }) {
     const sortis = sor.filter((s) => s.type !== "mort_vendu")
         .reduce((s, x) => s + num(x.quantite), 0);
     const vivants = num(bande.poussinsVivantsEntres) - M - sortis;
-    const cout = deps.filter((d) => !d.annule).reduce((s, d) => s + num(d.total), 0);
+    const cout = deps.filter((d) => !d.annule).reduce((s, d) => s + num(d.total), 0) + soinsC.cout;
     const ca = sor.filter((s) => AVEC_PRIX.includes(s.type))
         .reduce((s, x) => s + num(x.montantTotal), 0);
 
     let ligneTransfert = "";
-    if (st === "site1") {
-        const prevu = num(bande.jourTransfertPrevu) || 15;
+    if (st === "site1" && bande.jourTransfertPrevu) {
+        const prevu = num(bande.jourTransfertPrevu);
         const reste = prevu - (jour ?? 0);
         ligneTransfert =
             `Transfert prévu au jour ${prevu} ` +
@@ -51,7 +52,7 @@ function CarteBande({ bande, onOuvrir }) {
     return (
         <div style={{ border: "1px solid #8886", borderRadius: 8, padding: 12, marginBottom: 10 }}>
             <b>{bande.libelle || `Bande ${bande.numero}`}</b>
-            {" · "}{st === "site1" ? "Site 1" : "Site 2"} · jour {jour ?? "?"}
+            {" · "}{nomSite(st)} · jour {jour ?? "?"}
             <div style={{ fontSize: 13, opacity: 0.85 }}>{ligneTransfert}</div>
             <div style={{ marginTop: 6 }}>
                 Vivants : <b>{vivants}</b> · Coût : <b>{fcfa(cout)}</b> · CA : <b>{fcfa(ca)}</b>

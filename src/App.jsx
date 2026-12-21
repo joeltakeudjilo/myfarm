@@ -20,6 +20,7 @@ import Produits from "./Produits";
 import Pesees from "./pesees";
 import { useCoutSoins } from "./soinsCalc";
 
+const VERSION = typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev";
 
 class Garde extends Component {
   state = { erreur: null };
@@ -82,6 +83,12 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [mdp, setMdp] = useState("");
   const [erreur, setErreur] = useState("");
+  const [maj, setMaj] = useState(false);
+  useEffect(() => {
+    const h = () => setMaj(true);
+    window.addEventListener("maj-disponible", h);
+    return () => window.removeEventListener("maj-disponible", h);
+  }, []);
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
 
@@ -161,6 +168,14 @@ export default function App() {
         <span className="etat">{enLigne ? "🟢" : "🔴 Hors-ligne"}</span>
         <button type="button" className="petit" onClick={quitter}>Quitter</button>
       </header>
+      {maj && (
+        <div className="carte" style={{ borderColor: "#F2A900" }}>
+          Une nouvelle version est disponible.{" "}
+          <button type="button" className="petit" onClick={() => window.location.reload()}>
+            Mettre à jour
+          </button>
+        </div>
+      )}
 
       <Garde key={vue + (bandeId || "") + ecran}>
         {vue === "accueil" && (
@@ -206,6 +221,7 @@ export default function App() {
                 <button type="button" className="gros" onClick={() => setEcran("cloture")}>
                   Clôture de la bande
                 </button>
+                <p style={{ fontSize: 12, opacity: 0.7 }}>Version {VERSION} (heure UTC)</p>
               </div>
             )}
             {ecran === "dettes" && <Remboursement user={user} profil={profil} bande={bande} bandes={bandes} />}

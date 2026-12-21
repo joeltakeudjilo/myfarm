@@ -11,6 +11,20 @@ createRoot(document.getElementById('root')).render(
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js");
+    navigator.serviceWorker.register("/sw.js").then((reg) => {
+      // Cherche une nouvelle version à chaque retour dans l'app
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") reg.update();
+      });
+      reg.addEventListener("updatefound", () => {
+        const nouveau = reg.installing;
+        if (!nouveau) return;
+        nouveau.addEventListener("statechange", () => {
+          if (nouveau.state === "installed" && navigator.serviceWorker.controller) {
+            window.dispatchEvent(new Event("maj-disponible"));
+          }
+        });
+      });
+    });
   });
 }
